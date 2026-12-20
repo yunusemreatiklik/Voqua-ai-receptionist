@@ -1,0 +1,12 @@
+Real HTTP smoke test, local SQLite; external provider not called.
+01 collecting: PASS
+02 awaiting_confirmation: PASS
+03 booked: PASS
+04 rescheduling: PASS
+05 awaiting_reschedule_confirmation: PASS
+06 booked: PASS
+07 awaiting_cancel_confirmation: PASS
+08 booked: PASS
+09 awaiting_cancel_confirmation: PASS
+10 cancelled: PASS
+PASS: ten HTTP turns, create -> reschedule -> decline cancellation -> confirm cancellation, empty calendar, UI and OpenAPI served.

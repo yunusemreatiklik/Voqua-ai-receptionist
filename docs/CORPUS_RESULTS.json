@@ -1,0 +1,8 @@
+{
+  "records": 100000,
+  "uncompressed_bytes": 41139948,
+  "file_bytes": 2795545,
+  "path": "research/sample/synthetic-100k.jsonl.gz",
+  "space": 15482880000,
+  "synthetic": true
+}

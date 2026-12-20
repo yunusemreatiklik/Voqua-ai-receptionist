@@ -1,0 +1,12 @@
+HTTP smoke check: 2026-12-20
+Synthetic local calendar only.
+GET /health: {'status': 'ok', 'calendar_mode': 'local', 'timezone': 'Europe/Istanbul', 'language_mode': 'rules', 'version': '3.0.0'}
+Turn 1: 'I need a consultation' -> collecting; Please tell me your name (say “my name is Alex”) and a future date and time (e.g. tomorrow at 10 am).
+Turn 2: 'My name is Alex, tomorrow at 10 am' -> awaiting_confirmation; I have Alex for a 30-minute consultation at 2026-12-21 10:00 +03. Shall I book it? Say yes to confirm or no to cancel.
+Turn 3: 'yes' -> booked; Confirmed in the LOCAL simulation calendar.
+Replay: identical response; 1 booking in ledger.
+Calendar export: PASS.
+GET /: 200
+GET /docs: 200
+GET /demo/scenarios: 200
+PASS. No external calendar requests.

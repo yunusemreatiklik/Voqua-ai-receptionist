@@ -1,0 +1,132 @@
+{
+  "scenarios": 1000,
+  "passed": 1000,
+  "failed": 0,
+  "http_turns": 4154,
+  "seconds": 33.03,
+  "stride": 97,
+  "by_family": {
+    "book": {
+      "passed": 4,
+      "failed": 0
+    },
+    "question:complaint": {
+      "passed": 30,
+      "failed": 0
+    },
+    "question:third_party": {
+      "passed": 36,
+      "failed": 0
+    },
+    "question:travel": {
+      "passed": 37,
+      "failed": 0
+    },
+    "question:hours": {
+      "passed": 36,
+      "failed": 0
+    },
+    "move": {
+      "passed": 65,
+      "failed": 0
+    },
+    "question:scope": {
+      "passed": 37,
+      "failed": 0
+    },
+    "question:identity": {
+      "passed": 37,
+      "failed": 0
+    },
+    "question:service_change": {
+      "passed": 30,
+      "failed": 0
+    },
+    "question:requirements": {
+      "passed": 36,
+      "failed": 0
+    },
+    "availability": {
+      "passed": 50,
+      "failed": 0
+    },
+    "question:contact": {
+      "passed": 28,
+      "failed": 0
+    },
+    "question:waitlist": {
+      "passed": 35,
+      "failed": 0
+    },
+    "question:uncertain": {
+      "passed": 53,
+      "failed": 0
+    },
+    "question:privacy": {
+      "passed": 35,
+      "failed": 0
+    },
+    "status": {
+      "passed": 29,
+      "failed": 0
+    },
+    "question:service": {
+      "passed": 25,
+      "failed": 0
+    },
+    "question:access": {
+      "passed": 36,
+      "failed": 0
+    },
+    "question:help": {
+      "passed": 22,
+      "failed": 0
+    },
+    "question:provider": {
+      "passed": 36,
+      "failed": 0
+    },
+    "question:language": {
+      "passed": 35,
+      "failed": 0
+    },
+    "question:audio": {
+      "passed": 35,
+      "failed": 0
+    },
+    "question:unsupported": {
+      "passed": 24,
+      "failed": 0
+    },
+    "question:alternative": {
+      "passed": 31,
+      "failed": 0
+    },
+    "cancel": {
+      "passed": 28,
+      "failed": 0
+    },
+    "question:policy": {
+      "passed": 35,
+      "failed": 0
+    },
+    "question:price": {
+      "passed": 42,
+      "failed": 0
+    },
+    "question:location": {
+      "passed": 35,
+      "failed": 0
+    },
+    "question:howto": {
+      "passed": 17,
+      "failed": 0
+    },
+    "question:wrong_number": {
+      "passed": 21,
+      "failed": 0
+    }
+  },
+  "failure_examples": [],
+  "scope": "generated scenarios, local SQLite, actual HTTP in-process, not independent natural language accuracy"
+}
