@@ -8,6 +8,7 @@ import httpx
 ROOT=Path(__file__).resolve().parents[1]
 
 def main():
+    # Start the application with the trusted model explicitly enabled.
     proc=subprocess.Popen([sys.executable,'-u','scripts/interview_demo.py','--no-browser','--bundled-model'],
                           cwd=ROOT,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True)
     try:
@@ -15,6 +16,7 @@ def main():
         if not line.startswith('Interview demo: http://127.0.0.1:'):
             raise RuntimeError(line or 'Model launch failed')
         url=line.removeprefix('Interview demo: ')
+        # Exercise actual classifier HTTP inference through the live local server.
         with httpx.Client(base_url=url,trust_env=False,timeout=5) as c:
             for _ in range(100):
                 if proc.poll() is not None:

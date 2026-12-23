@@ -7,6 +7,7 @@ from importlib.metadata import version
 EXPECTED = {"faster-whisper": "1.2.1", "av": "18.1.1", "jiwer": "4.0.0"}
 
 def check_decoder():
+    # Check the installed decoder-related dependency versions.
     for name, expected in EXPECTED.items():
         actual=version(name)
         if actual!=expected:
@@ -15,6 +16,7 @@ def check_decoder():
     from faster_whisper.audio import decode_audio
     # Exercise the exact file decoder that was failing, including mono conversion
     # and resampling. This generated signal is NOT a speech-recognition test.
+    # Generate a deterministic stereo WAV fixture for the compatibility probe.
     with tempfile.TemporaryDirectory(prefix='voqua-asr-check-') as directory:
         path=Path(directory)/'decoder-probe.wav'
         sr=24000
@@ -23,6 +25,7 @@ def check_decoder():
         with wave.open(str(path),'wb') as w:
             w.setnchannels(2);w.setsampwidth(2);w.setframerate(sr)
             w.writeframes(np.column_stack((pcm,pcm)).tobytes())
+        # Decode and resample the fixture; verify its dtype, length and finite values.
         decoded=decode_audio(str(path),sampling_rate=16000)
         if (decoded.dtype!=np.float32 or decoded.shape!=(16000,) or
             not np.isfinite(decoded).all() or not np.any(decoded)):

@@ -16,10 +16,12 @@ while math.gcd(STEP,SPACE)!=1: STEP+=2
 def record(index):
     # Permutation across the Cartesian space, so the first small sample covers
     # many families. Index is unique in a run; not a claim of semantic independence.
+    # Use mixed-radix indexing to select combinations of scenario parameters.
     n=(index*STEP)%SPACE; a=[]
     for radix in RADICES: a.append(n%radix);n//=radix
     f,s,nm,o,d,day,clock,y,phase=a
     kind,utterance=FOLLOWUPS[f];service=SERVICES[s]; name=NAMES[nm]; date0=date(2027,1,2)+timedelta(days=day); hour,minute=9+clock//2,30*(clock%2)
+    # Construct a synthetic dialogue with explicit expected states.
     turns=[{'text':OPENERS[o].format(service=service),'expect':'collecting'}, {'text':DETAILS[d].format(name=name,date=date0.isoformat(),time=f'{hour:02}:{minute:02}'),'expect':'awaiting_confirmation'}]
     if kind.startswith('question:') and phase==0:
         turns += [{'text':utterance,'expect':'collecting'},{'text':'yes','expect':'collecting'}]
@@ -36,9 +38,11 @@ def record(index):
 
 def main():
     p=argparse.ArgumentParser();p.add_argument('--rows',type=int,default=100000);p.add_argument('--out',default='data/corpus/synthetic.jsonl.gz');p.add_argument('--plain',action='store_true');p.add_argument('--max-gb',type=float,default=20);a=p.parse_args()
+    # Reject invalid corpus size or storage budgets before writing.
     if not 1<=a.rows<=SPACE or not 0<a.max_gb<=20: p.error('Invalid row count or budget (max 20 GB)')
     path=Path(a.out);path.parent.mkdir(parents=True,exist_ok=True); tmp=path.with_name(path.name+'.part'); written=count=0
     from shutil import disk_usage
+    # Enforce both the requested storage budget and a free-space reserve.
     budget=min(int(a.max_gb*1e9),max(0,disk_usage(path.parent).free-2_000_000_000))
     with (open(tmp,'wb') if a.plain else gzip.open(tmp,'wb',compresslevel=5)) as fp:
         for i in range(a.rows):

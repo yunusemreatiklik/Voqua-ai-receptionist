@@ -16,6 +16,7 @@ def test_voice_is_disabled_by_default(tmp_path):
     assert c.post('/demo/voice/transcribe',content=b'audio').status_code==404
 
 def test_voice_never_writes_calendar(tmp_path):
+    # Use fake voice inference to check that audio endpoints are read-only.
     c=TestClient(create_app(tmp_path/'demo.db',mode='local',voice=FakeVoice()))
     assert c.get('/health').json()['voice_enabled'] is True
     assert c.post('/demo/voice/transcribe',content=b'audio').json()['calendar_write'] is False

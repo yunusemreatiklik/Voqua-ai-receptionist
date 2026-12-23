@@ -20,6 +20,7 @@ class FakePipeline:
     ([-1, -1, 1, -1, -1], "oos"),
 ])
 def test_clinc_thresholds(scores, label):
+    # Test abstention using controlled class scores.
     assert ClincNlu(FakePipeline(scores)).classify("an utterance")[0] == label
 
 def test_unsupported_label_is_never_confirmation():
@@ -40,6 +41,7 @@ def test_missing_file(tmp_path):
         ClincNlu.from_path(tmp_path / "missing.joblib")
 
 def test_real_webhook_uses_hint_without_calendar_mutation(tmp_path):
+    # Exercise the real webhook with fake advisory inference.
     nlu = ClincNlu(FakePipeline([-1,1,-1,-1,-1]))
     c = TestClient(create_app(tmp_path/"demo.db",mode="local",clock=lambda:NOW,nlu=nlu))
     assert c.get("/health").json()["language_mode"] == "rules+clinc-advisory"

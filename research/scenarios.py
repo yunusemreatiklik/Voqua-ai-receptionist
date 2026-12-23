@@ -1,4 +1,5 @@
 """Original synthetic dialogue templates, not examples taken from public corpora."""
+# Example questions are synthetic fixtures for routing tests and the browser library.
 QUESTIONS={
 'audio':['Can you hear me?', 'Are you there?', 'Bad connection', 'The line is breaking', "I can't hear you", 'Please speak louder', 'Could you speak slowly?', 'We lost connection', 'Am I on mute?', 'hello hello'],
  'third_party':['I need to book for my mother', 'Book for my father', 'Can I reserve for my wife?', 'On behalf of my colleague', 'I want a group booking', 'For both of us', 'Two appointments please', 'Book another appointment', 'A consultation for my friend', 'For my daughter'],
@@ -26,10 +27,12 @@ QUESTIONS={
  'howto':['How can I cancel?', 'How do I reschedule?', 'How can I book?', 'How do I change?', 'What happens if I cancel?'],
  'help':['Help','What can you do?','What are my options?','How does this work?','What can I say?','Can you help me?'],
 }
+# Paraphrase lists exercise reschedule, cancel, availability and status routing.
 MOVES=['Could we rearrange?', 'I need rescheduling', 'Move it back', 'Move it up', 'Adjust my appointment', 'Swap my slot', 'Change when I come', 'Pick a new time', 'Need to come later', 'Can I come earlier?', 'Shift the date', 'Take a later slot', 'Push back my appointment', 'Can we change tıme?', 'I just wanna change the time', 'Resched my appt', 'Re-schedule please', 'Reschdule my appointment']
 CANCELS=['Withdraw my appointment', 'Drop my booking', 'Cancel the visit', 'Take me off the schedule', 'Take me off your calendar', 'Cancle my appt', 'Cncl appointment', 'Cancel my appointment']
 AVAIL=['Got anything tomorrow?', 'Have anything tomorrow?', 'Have an opening tomorrow?', 'Any appointments tomorrow?', 'When are you free?', 'When is the next appointment?', 'What is the next slot?', 'Next opening?', 'First available?', 'Free time tomorrow?', 'What slots tomorrow?', 'Which times tomorrow?', 'Availability for tomorrow?', 'Avialable slots tomorrow?']
 STATUSES=['What did I book?', 'Tell me when my appointment is', 'Check my booking', "What's my appointment?", 'Is my appointment confirmed?', 'Is it confirmed?', 'Which time did I book?', 'When do I come?']
+# Combine these service, name and time templates to generate repeatable conversations.
 SERVICES=['consultation','haircut','follow-up']
 NAMES=['Alex','Sam','Taylor','Jordan','Casey','Morgan','Robin','Charlie','Avery','Jamie','Riley','Cameron','Drew','Parker','Quinn','Blair','Reese','Dakota','Skyler','Emery','Sage','Rowan','Ellis','Finley']
 OPENERS=['I need a {service}', 'I would like a {service}', 'Can I book a {service}?', 'Please arrange a {service}', 'I want a {service}', 'Could I get a {service}?', 'Hello, I need a {service}', 'Hi there, I want a {service}']

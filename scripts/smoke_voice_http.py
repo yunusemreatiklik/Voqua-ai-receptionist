@@ -12,6 +12,7 @@ import httpx
 
 ROOT=Path(__file__).resolve().parents[1]
 def main():
+    # Keep voice HTTP smoke-test resources and server output in a temporary folder.
     with tempfile.TemporaryDirectory() as temp:
         logfile=Path(temp)/'server.log'
         with logfile.open('w') as log:

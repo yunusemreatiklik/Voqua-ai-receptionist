@@ -11,9 +11,11 @@ import httpx
 
 def main():
     root = Path(__file__).resolve().parents[1]
+    # Run the HTTP smoke test with an isolated local booking database.
     with tempfile.TemporaryDirectory() as tmp:
         env = dict(os.environ, CALENDAR_MODE="local", VOQUA_OLLAMA="0", VOQUA_CLINC_MODEL="",
                    BOOKING_DB=str(Path(tmp) / "smoke.sqlite3"), BOOKING_TIMEZONE="Europe/Istanbul")
+        # Launch a real local HTTP server instead of mocking FastAPI routing.
         proc = subprocess.Popen(
             [sys.executable, "-m", "uvicorn", "app.server:app", "--host", "127.0.0.1",
              "--port", "18173", "--no-access-log"],

@@ -1,6 +1,7 @@
 /* Exercises the actual UI autoCall state machine using mocked audio endpoints. */
 const fs=require('fs'),assert=require('assert');
 const html=fs.readFileSync(require('path').join(__dirname,'../app/demo.html'),'utf8');
+// Extract the actual hands-free loop and confirmation normalization from the demo.
 const code=html.slice(html.indexOf('async function autoCall(){'),html.indexOf("$('auto-voice').onclick=autoCall;"));
 const normalize=html.match(/function normalizeVoice\(t\)\{[^\n]+\}/)[0];
 async function scenario(inputs, expected, completed=true, mode="local"){

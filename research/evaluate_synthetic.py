@@ -10,7 +10,9 @@ from app.main import create_app
 
 def run(path,limit,stride):
     start=time.perf_counter(); stats=collections.defaultdict(lambda:{'passed':0,'failed':0});failures=[];total=turns=0
+    # Isolate the evaluation database and stream compressed or plain JSONL.
     with tempfile.TemporaryDirectory() as root, (gzip.open(path,'rt',encoding='utf-8') if str(path).endswith('.gz') else open(path,encoding='utf-8')) as f:
+        # Select scenarios using the requested stride and limit.
         for i,line in enumerate(f):
             if i%stride:continue
             if total>=limit:break
@@ -25,6 +27,7 @@ def run(path,limit,stride):
                 if got!=expected:problems.append({'expected_booking_count':expected,'actual_booking_count':got})
             stats[r['family']]['failed' if problems else 'passed']+=1
             if problems and len(failures)<50: failures.append({'id':r['id'],'family':r['family'],'problems':problems})
+    # Aggregate results by scenario family and report failed cases.
     passed=sum(v['passed'] for v in stats.values());return {'scenarios':total,'passed':passed,'failed':total-passed,'http_turns':turns,'seconds':round(time.perf_counter()-start,2),'stride':stride,'by_family':dict(stats),'failure_examples':failures,'scope':'generated scenarios, local SQLite, actual HTTP in-process, not independent natural language accuracy'}
 
 def main():

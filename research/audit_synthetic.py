@@ -11,7 +11,9 @@ EXPECTED={'move':'reschedule','cancel':'cancel','availability':'availability','s
 def main():
     p=argparse.ArgumentParser();p.add_argument('--input',default='research/sample/synthetic-100k.jsonl.gz');p.add_argument('--output',default='data/corpus/language-audit.json');a=p.parse_args()
     count=collections.Counter();fail=[];started=time.perf_counter()
+    # Use a fixed clock and timezone so generated test cases are repeatable.
     zone=ZoneInfo('Europe/Istanbul');now=datetime.fromisoformat('2027-01-01T08:00:00+00:00')
+    # Stream the compressed corpus one record at a time instead of loading it all.
     with gzip.open(a.input,'rt',encoding='utf-8') as fp:
         for line in fp:
             r=json.loads(line);turns=r['turns'];err=[]
@@ -25,6 +27,7 @@ def main():
                 if action!=expected:err.append('followup')
             count['failed' if err else 'passed']+=1
             if err and len(fail)<25:fail.append({'id':r['id'],'issues':err,'family':family})
+    # Write aggregate results and a bounded set of failures for inspection.
     result={'records':sum(count.values()),**count,'seconds':round(time.perf_counter()-started,2),'failures':fail,'scope':'routing and presence of slots on generated records; no HTTP calls, no external or real-model accuracy claim'}
     path=Path(a.output);path.parent.mkdir(parents=True,exist_ok=True);path.write_text(json.dumps(result,indent=2),encoding='utf-8');print(json.dumps(result,indent=2));raise SystemExit(bool(count['failed']))
 if __name__=='__main__':main()

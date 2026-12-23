@@ -17,6 +17,7 @@ def test_question_routing(key,phrase):
 @pytest.mark.parametrize('key,phrase',Q)
 @pytest.mark.parametrize('phase',['booking','moving','cancelling'])
 def test_interruptions_revoke_confirmation(c,key,phrase,phase):
+    # Check that an interruption cannot accidentally approve a pending operation.
     if phase=='booking': ready(c)
     else:
         book(c)
@@ -68,6 +69,7 @@ def test_multiple_or_unknown_times(c,phrase):
 # Balanced deterministic combinations with varying names, services and dates.
 @pytest.mark.parametrize('i',range(240))
 def test_booking_combinations(c,i):
+    # Generate varied deterministic booking cases with expected outcomes.
     service=SERVICES[i%3]; name=NAMES[(i//3)%len(NAMES)]; day=(NOW+timedelta(days=1+i%60)).date().isoformat(); time=f'{9+i%7}:00'
     assert event(c,OPENERS[(i//3)%len(OPENERS)].format(service=service)).json()['status']=='collecting'
     text=DETAILS[(i//7)%len(DETAILS)].format(name=name,date=day,time=time)

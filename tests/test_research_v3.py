@@ -4,6 +4,7 @@ from research.audit_public import source_rows
 from research import download_public
 
 def test_corpus_mixed_radix():
+    # Check the deterministic corpus generator without collecting real conversations.
     rows=[record(i) for i in range(2000)]
     assert len({r['id'] for r in rows})==2000
     assert len({r['family'] for r in rows})>=25
@@ -15,6 +16,7 @@ def test_clinc_audit_fixture(tmp_path):
     assert list(source_rows(p))==['test question','out of scope']
 
 def test_download_budget_and_manifest(tmp_path,monkeypatch):
+    # Use mocked downloads to verify storage limits and manifest behavior.
     class R(io.BytesIO):
         headers={'Content-Length':'5'}
     monkeypatch.setattr(download_public,'TEXT',[('sample','https://example.invalid/file','small.json')]);monkeypatch.setattr(download_public,'open_url',lambda url:R(b'abcde'))

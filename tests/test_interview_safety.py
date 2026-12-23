@@ -4,6 +4,7 @@ from app.main import create_app
 from test_booking import NOW, PHONE, START, event, ready
 
 def test_local_host_and_origin_boundaries(tmp_path):
+    # Exercise browser host and origin restrictions for the loopback demo.
     client=TestClient(create_app(tmp_path/'demo.db', mode='local', clock=lambda: NOW))
     data={'call_id':'c','event_id':'e','caller_number':PHONE,'transcript':'hello'}
     assert client.get('/health',headers={'Host':'attacker.invalid'}).status_code==400
@@ -17,6 +18,7 @@ def test_local_host_and_origin_boundaries(tmp_path):
     assert client.get('/demo/bookings').json()==[]
 
 def test_concurrent_confirmation_only_one_booking(tmp_path):
+    # Verify that simultaneous confirmation requests cannot create two bookings.
     client=TestClient(create_app(tmp_path/'demo.db',mode='local',clock=lambda:NOW))
     ready(client,'a',START); ready(client,'b',START)
     with ThreadPoolExecutor(max_workers=2) as pool:

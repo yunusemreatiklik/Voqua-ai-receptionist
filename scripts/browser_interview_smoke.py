@@ -8,11 +8,13 @@ from playwright.sync_api import sync_playwright, expect
 
 def main():
     root=Path(__file__).resolve().parents[1]
+    # Launch an isolated interview server without opening the default browser.
     proc=subprocess.Popen([sys.executable,'-u','scripts/interview_demo.py','--no-browser'],
                           cwd=root,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True)
     try:
         url=proc.stdout.readline().strip().removeprefix('Interview demo: ')
         assert url.startswith('http://127.0.0.1:'), url
+        # Use automated Chromium interactions to exercise the visible demo.
         with sync_playwright() as p:
             executable=os.environ.get('CHROMIUM_PATH')
             browser=p.chromium.launch(executable_path=executable or None)

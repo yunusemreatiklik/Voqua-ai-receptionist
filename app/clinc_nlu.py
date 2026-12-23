@@ -29,6 +29,7 @@ class ClincNlu:
     mode = "rules+clinc-advisory"
 
     def __init__(self, pipeline):
+        # Read the trained pipeline's intent labels and verify its scoring interface.
         self.pipeline = pipeline
         self.labels = tuple(str(x) for x in pipeline.classes_)
         if len(self.labels) < 3 or "oos" not in self.labels:
@@ -38,6 +39,7 @@ class ClincNlu:
 
     @classmethod
     def from_path(cls, path):
+        # Load only the explicitly configured trusted local model file.
         path = Path(path)
         if not path.is_file():
             raise FileNotFoundError("CLINC model not found. Use your locally trained clinc_intent.joblib.")
@@ -48,11 +50,14 @@ class ClincNlu:
     def classify(self, transcript):
         """Return (label, score, margin), or oos on low confidence/errors."""
         try:
+            # Calculate a decision score for every intent class.
             scores = [float(x) for x in self.pipeline.decision_function([transcript[:1000]])[0]]
             if len(scores) != len(self.labels) or not all(math.isfinite(x) for x in scores):
                 return "oos", None, None
+            # Find the two strongest classes; their score difference measures separation.
             top, second = sorted(range(len(scores)), key=scores.__getitem__, reverse=True)[:2]
             score, margin = scores[top], scores[top] - scores[second]
+            # Abstain if the top score or its margin is below the historical threshold.
             label = ("oos" if score < CONFIDENCE_THRESHOLD or margin < MARGIN_THRESHOLD
                      else self.labels[top])
             return label, score, margin
@@ -61,6 +66,7 @@ class ClincNlu:
             return "oos", None, None
 
     def hint(self, transcript, has_booking):
+        # Convert the predicted label into an allowed clarification, never a calendar action.
         label, _, _ = self.classify(transcript)
         intent = LABEL_HINTS.get(label, "unknown")
         if not has_booking and intent in ("status", "reschedule", "cancel"):

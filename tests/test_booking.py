@@ -27,6 +27,7 @@ def book(client,call='c1',start=START):
     return event(client,'yes',call,'confirm')
 
 def test_three_turn(client):
+    # Exercise the full three-turn workflow before checking the stored booking.
     assert event(client,'I need a consultation').json()['status']=='collecting'
     r=event(client,'My name is Alex, tomorrow at 10 am',event_id='e2').json()
     assert r['status']=='awaiting_confirmation' and r['turn']==2
@@ -36,6 +37,7 @@ def test_three_turn(client):
     assert len(client.get('/demo/bookings').json())==1
 
 def test_duplicate_confirm(client):
+    # Resending a confirmed event must not create another appointment.
     a=book(client).json(); b=event(client,'yes',event_id='confirm').json()
     assert a==b and len(client.get('/demo/bookings').json())==1
 
@@ -50,6 +52,7 @@ def test_identity_binding(client):
     event(client,'hello'); assert event(client,'yes',event_id='e2',phone='+12025550102').status_code==409
 
 def test_overlap(client):
+    # Use overlapping appointments to exercise the local conflict check.
     book(client)
     r=book(client,'c2','2027-01-02T10:15:00Z').json()
     assert r['status']=='collecting' and r['start'] is None
@@ -63,6 +66,7 @@ def test_cancel(client):
     assert event(client,'yes',event_id='late').json()['status']=='cancelled'
 
 def test_yes_without_details(client):
+    # Confirming without collected details must not create a booking.
     assert event(client,'yes').json()['status']=='collecting'
 
 def test_no_unconfirmed_booking(client):
@@ -81,6 +85,7 @@ def test_ambiguous_service(client):
     assert r['status']=='collecting'
 
 def test_expired_confirmation(tmp_path):
+    # Advance the injected clock to test an expired proposal.
     t=[NOW]; c=TestClient(create_app(tmp_path/'t.db',mode='local',clock=lambda:t[0]))
     ready(c);t[0]=NOW+timedelta(days=2)
     assert event(c,'yes',event_id='confirm').json()['status']=='collecting'
@@ -127,6 +132,7 @@ def test_remote_reject(tmp_path):
     assert book(c).json()['status']=='collecting'; assert not c.get('/demo/bookings').json()
 
 def test_remote_timeout_no_retry(tmp_path):
+    # Simulate a provider timeout and verify that no automatic retry occurs.
     attempts=[]
     def handler(r):
         attempts.append(r);raise httpx.ReadTimeout('timeout',request=r)
@@ -142,6 +148,7 @@ def test_remote_malformed_or_unconfirmed(tmp_path,body):
     assert book(c).json()['status']=='needs_review';assert not c.get('/demo/bookings').json()
 
 def test_concurrent_overlap(client):
+    # Exercise concurrent requests against the same local time slot.
     from concurrent.futures import ThreadPoolExecutor
     ready(client,'c1');ready(client,'c2')
     with ThreadPoolExecutor(max_workers=2) as pool:

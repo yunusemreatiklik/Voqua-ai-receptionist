@@ -17,6 +17,7 @@ def open_url(url):
     return urllib.request.urlopen(urllib.request.Request(url,headers={'User-Agent':'Voqua-candidate-research/3.0'}),timeout=60)
 
 def sha(path):
+    # Compute a file checksum by reading bounded chunks.
     h=hashlib.sha256()
     with path.open('rb') as f:
         for b in iter(lambda:f.read(1024*1024),b''): h.update(b)
@@ -24,12 +25,14 @@ def sha(path):
 
 def hf_files():
     # Single long-form test subset, not duplicate diarization/shortform audio.
+    # Resolve the dataset to a fixed revision before listing its files.
     with open_url(f'{HF}/api/datasets/{REPO}') as f: revision=json.load(f)['sha']
     base=f'{HF}/datasets/{REPO}/resolve/{revision}/'
     yield 'apptek',base+'README.md','apptek/README.md',None
     yield 'apptek',base+'metadata.jsonl','apptek/metadata.jsonl',None
     url=f'{HF}/api/datasets/{REPO}/tree/{revision}/test?recursive=true&expand=false'
     from collections import defaultdict, deque
+    # Group files by accent and follow only valid pagination URLs.
     groups=defaultdict(deque)
     while url:
         with open_url(url) as r:
@@ -43,6 +46,7 @@ def hf_files():
         if url and urllib.parse.urlparse(url).netloc!='huggingface.co': raise ValueError('Invalid pagination host')
     # Round robin across accent directories to avoid consuming the entire
     # budget on the alphabetically first accent.
+    # Iterate through accent groups in round-robin order.
     while any(groups.values()):
         for accent in sorted(groups):
             if groups[accent]: yield groups[accent].popleft()
@@ -56,12 +60,15 @@ def run(out,limit,audio):
     def fetch(src,url,rel,size=None):
         nonlocal used
         path=out/rel
+        # Keep every destination inside the requested dataset directory.
         if not path.resolve().is_relative_to(out.resolve()):raise ValueError('Invalid destination')
         path.parent.mkdir(parents=True,exist_ok=True)
         if path.exists():
             emit({'source':src,'file':rel,'status':'existing','bytes':path.stat().st_size,'sha256':sha(path)});return
+        # Limit each download using the configured budget and free disk space.
         available=min(limit-used-1_000_000,shutil.disk_usage(out).free-2_000_000_000)
         if available<1 or (size is not None and size>available):return
+        # Write to a temporary file and record the checksum before completion.
         part=path.with_name(path.name+'.part');n=0;h=hashlib.sha256()
         try:
             with open_url(url) as r,part.open('wb') as f:
@@ -74,6 +81,7 @@ def run(out,limit,audio):
             part.replace(path);used+=n;emit({'source':src,'url':url,'file':rel,'status':'downloaded','bytes':n,'sha256':h.hexdigest()})
         except (OSError,ValueError,http.client.HTTPException) as e:
             part.unlink(missing_ok=True);emit({'source':src,'url':url,'file':rel,'status':'failed','error':str(e)[:300]})
+    # Download public text sources; audio downloads are optional.
     for src,url,path in TEXT:fetch(src,url,path)
     if audio:
         try:

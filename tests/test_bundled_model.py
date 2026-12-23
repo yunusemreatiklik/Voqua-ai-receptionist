@@ -31,6 +31,7 @@ def test_original_model_classifies(nlu,text,expected):
     assert label==expected and score is not None and margin is not None
 
 def test_real_advice_and_inspection_never_write(tmp_path,nlu):
+    # Verify that real classifier advice and inspection do not mutate the calendar.
     c=TestClient(create_app(tmp_path/'demo.db', mode='local',clock=lambda:NOW,nlu=nlu))
     health=c.get('/health').json()
     assert health['language_mode']=='rules+clinc-advisory' and health['intent_classes']==151

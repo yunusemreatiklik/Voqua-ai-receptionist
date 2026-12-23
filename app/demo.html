@@ -1,12 +1,29 @@
 <!DOCTYPE html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Receptionist | Candidate demo</title><style>
 *{box-sizing:border-box}body{margin:0;background:#101923;color:#e9f1f5;font:15px/1.55 system-ui,sans-serif}main{max-width:950px;margin:auto;padding:32px 18px}h1{font-size:34px;line-height:1.15;margin:8px 0}small,.muted{color:#a6bccb}.grid{display:grid;grid-template-columns:1.1fr 1fr;gap:18px}section{background:#172634;border:1px solid #314655;border-radius:14px;padding:20px}button,input{font:inherit;padding:10px;border:1px solid #496575;border-radius:8px}input{background:#101923;color:#fff;width:100%}input[type=checkbox]{width:auto}audio{width:100%;margin:8px 0}#voice-status{min-height:1.55em}.voice-controls{border-top:1px solid #314655;margin-top:14px;padding-top:10px}button{background:#8ce0cc;color:#102621;cursor:pointer;font-weight:600;margin:5px 4px 5px 0}button:disabled{opacity:.5}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#101923;border-radius:8px;padding:12px;font-size:12px}a{color:#8ce0cc}.msg{padding:9px;border-left:3px solid #8ce0cc;margin:8px 0;background:#203442;white-space:pre-wrap;overflow-wrap:anywhere}@media(max-width:700px){.grid{grid-template-columns:1fr}}</style><main><small>ENGINEERING EXERCISE / MOCK CALLS ONLY</small><h1>AI receptionist booking flow · V3</h1><p class="muted">Simulate a transcript, collect appointment details, confirm and inspect the calendar. No actual phone calls.</p><p id="mode">Checking mode…</p><div class="grid"><section><h2>Call simulator</h2><p class="muted">Synthetic caller: +12025550101</p><div id="chat" aria-live="polite"></div><label for="text">Transcript</label><input id="text" value="I'd like a consultation" maxlength="1000"><button id="send">Send transcript</button><button id="sample">Run 3-turn demo</button><button id="reset">New call</button><div id="voice-panel" class="voice-controls" hidden><h3>Voice conversation</h3><p class="muted">Record up to 20 seconds, review the recognized English text, then press Send transcript. The model cannot confirm a booking by itself.</p><button id="auto-voice" type="button">Start new hands-free call</button><p class="muted">Hands-free mode listens after each reply and retries unclear or silent audio automatically. After checking the appointment, say “Yes” or “Yes, confirm”. Stop anytime. Manual mode remains available.</p><button id="record" type="button">Start microphone</button><button id="voice-sample" type="button">Try sample audio</button><label for="voice-file">Or choose an audio file (WAV, WebM, Ogg, MP4; max 4 MiB)</label><input type="file" id="voice-file" accept="audio/*,.wav,.webm,.ogg,.m4a"><p id="voice-status" aria-live="polite">Waiting for audio.</p><label><input id="speak-replies" type="checkbox" checked> Speak receptionist replies</label><div><label for="tts-mode">Reply voice</label> <select id="tts-mode"><option value="fast">Fast local system voice (recommended)</option><option value="kokoro">Kokoro neural voice</option></select></div><p id="voice-timing" class="muted" aria-live="polite">Last turn timing: —</p><audio id="voice-player" controls hidden></audio></div><details><summary>Conversation scenario library (click to fill transcript)</summary><label for="family">Category</label><select id="family" style="width:100%;padding:8px"></select><div id="phrases"></div></details><p class="muted">Try: “My name is Alex, tomorrow at 10 am” then “yes”. After booking, try “Can we change the time?”, “tomorrow afternoon”, “option 1”, then “yes”. Or try “cancel my appointment” and confirm. The automatic demo only runs in local mode.</p></section><section><div id="intent-panel" hidden><h2>Intent model inspection</h2><p class="muted">Read-only local CLINC classifier. Inspect the transcript without booking, moving or cancelling anything.</p><button id="inspect" type="button">Inspect AI intent</button><pre id="intent-result">No model request yet.</pre></div><h2>API response</h2><pre id="response">No request yet.</pre><h2>Calendar evidence</h2><pre id="calendar">Loading…</pre><a href="/demo/calendar.ics">Export local calendar (.ics)</a> · <a href="/docs">OpenAPI</a></section></div></main><script>
-const $=id=>document.getElementById(id);let call=sessionStorage.getItem("voqua_v3_call")||crypto.randomUUID(),busy=false,mode='unknown',voiceEnabled=false,recording=false,recorder=null,stream=null,recordTimer=null,audioUrl=null,autoActive=false,autoEpoch=0,autoCancel=null,nativeReply=null,turnStartedAt=0,lastStt=null;function msg(who,text){const d=document.createElement('div');d.className='msg';d.textContent=who+': '+text;$('chat').append(d)}async function ledger(){const r=await fetch('/demo/bookings',{cache:'no-store'});if(!r.ok)throw Error('Calendar read failed: HTTP '+r.status);return r.json()}async function refresh(){$('calendar').textContent=JSON.stringify(await ledger(),null,2)}async function send(text,guard=()=>true,auto=false){const apiStart=performance.now();const r=await fetch('/webhooks/inbound-call',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({call_id:call,event_id:crypto.randomUUID(),caller_number:'+12025550101',transcript:text})});const j=await r.json();if(!r.ok){$('response').textContent=JSON.stringify(j,null,2);throw Error('Request rejected: HTTP '+r.status)}msg('Caller',text);msg('Receptionist',j.message||JSON.stringify(j));$('response').textContent=JSON.stringify(j,null,2);const apiMs=performance.now()-apiStart;await refresh();if(guard()&&voiceEnabled&&$('speak-replies').checked){try{await speakReply(auto?shortSpeech(j):j.message,guard,apiMs)}catch(e){$('voice-status').textContent='Audio response failed; your text response and calendar state are still valid. '+String(e)}}return j}function lock(v){busy=v;for(const id of ['send','sample','reset','inspect','text','voice-file','voice-sample','tts-mode'])$(id).disabled=v||recording||autoActive||(id==='sample'&&mode!=='local');$('record').disabled=autoActive||(v&&!recording);$('auto-voice').disabled=!autoActive&&(v||recording||!voiceEnabled);}async function run(fn){if(busy||recording||autoActive)return;lock(true);try{await fn()}catch(e){msg('Error',String(e)+(mode==='calcom'?' — inspect the real test calendar before retrying any write.':''))}finally{lock(false)}}function shortSpeech(j){
+// Browser state: keep one call ID and track recording, playback and pending UI work.
+const $=id=>document.getElementById(id);let call=sessionStorage.getItem("voqua_v3_call")||crypto.randomUUID(),busy=false,mode='unknown',voiceEnabled=false,recording=false,recorder=null,stream=null,recordTimer=null,audioUrl=null,autoActive=false,autoEpoch=0,autoCancel=null,nativeReply=null,turnStartedAt=0,lastStt=null;
+// Use textContent so transcripts are displayed as text, not HTML.
+function msg(who,text){const d=document.createElement('div');d.className='msg';d.textContent=who+': '+text;$('chat').append(d)}
+// Fetch the current ledger without a cached response.
+async function ledger(){const r=await fetch('/demo/bookings',{cache:'no-store'});if(!r.ok)throw Error('Calendar read failed: HTTP '+r.status);return r.json()}
+// Display the last confirmed calendar records as JSON.
+async function refresh(){$('calendar').textContent=JSON.stringify(await ledger(),null,2)}
+// Send one turn with a new event ID; the backend owns booking state.
+async function send(text,guard=()=>true,auto=false){const apiStart=performance.now();const r=await fetch('/webhooks/inbound-call',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({call_id:call,event_id:crypto.randomUUID(),caller_number:'+12025550101',transcript:text})});const j=await r.json();if(!r.ok){$('response').textContent=JSON.stringify(j,null,2);throw Error('Request rejected: HTTP '+r.status)}msg('Caller',text);msg('Receptionist',j.message||JSON.stringify(j));$('response').textContent=JSON.stringify(j,null,2);const apiMs=performance.now()-apiStart;await refresh();if(guard()&&voiceEnabled&&$('speak-replies').checked){try{await speakReply(auto?shortSpeech(j):j.message,guard,apiMs)}catch(e){$('voice-status').textContent='Audio response failed; your text response and calendar state are still valid. '+String(e)}}return j}
+// Disable conflicting UI actions while recording or processing.
+function lock(v){busy=v;for(const id of ['send','sample','reset','inspect','text','voice-file','voice-sample','tts-mode'])$(id).disabled=v||recording||autoActive||(id==='sample'&&mode!=='local');$('record').disabled=autoActive||(v&&!recording);$('auto-voice').disabled=!autoActive&&(v||recording||!voiceEnabled);}
+// Handle UI errors and always release the busy state.
+async function run(fn){if(busy||recording||autoActive)return;lock(true);try{await fn()}catch(e){msg('Error',String(e)+(mode==='calcom'?' — inspect the real test calendar before retrying any write.':''))}finally{lock(false)}}
+// Shorten spoken replies without changing the server response.
+function shortSpeech(j){
     let m=j.message;
+    // Keep the full appointment readback while making the spoken confirmation shorter.
     if(j.status==='awaiting_confirmation'){
         // Preserve the server's entire appointment readback; shorten only the final instruction.
         return m.replace(/Shall I book it\? Say yes to confirm or no to cancel\.$/i,'Say yes or no.')
     }
     if(j.status==='booked'&&m==='Confirmed in the LOCAL simulation calendar.')return 'Your test appointment is confirmed.';
+    // Remove verbose examples from spoken clarification; the server reply stays intact.
     if(j.status==='collecting'){
         m=m.replace(/Could you rephrase\? I can help book, check availability, reschedule or cancel\. /i,'');
         m=m.replace(/ \(say “my name is Alex”\)/g,'').replace(/ \(e\.g\. tomorrow at 10 am\)/g,'');
@@ -14,27 +31,33 @@ const $=id=>document.getElementById(id);let call=sessionStorage.getItem("voqua_v
     return m;
 }
 function timing(apiMs,backend,ttsMs){
+    // Measure time from the end of recording to the start of reply audio.
     const total=turnStartedAt?((performance.now()-turnStartedAt)/1000).toFixed(2)+' s':'—';
     $('voice-timing').textContent=(lastStt!==null?'STT: '+lastStt+' s | ':'')+'API: '+(apiMs/1000).toFixed(2)+' s | Voice start ('+backend+'): '+(ttsMs/1000).toFixed(2)+' s | End of recording → first audio: '+total;
 }
 function localEnglishVoice(){
     if(!window.speechSynthesis||!window.SpeechSynthesisUtterance)return null;
+    // Choose only installed local English voices, not remote voice services.
     const v=speechSynthesis.getVoices().filter(x=>x.localService&&/^en(?:-|_)/i.test(x.lang));
     return v.find(x=>/zira|aria|jenny/i.test(x.name))||v.find(x=>/^en-US$/i.test(x.lang))||v[0]||null;
 }
 if(window.speechSynthesis){speechSynthesis.getVoices();speechSynthesis.addEventListener('voiceschanged',()=>speechSynthesis.getVoices())}
 async function speakNative(text,guard,apiMs){
     let voice=localEnglishVoice();
+    // Wait briefly for the browser to make its installed voices available.
     if(!voice&&window.speechSynthesis){await new Promise(r=>setTimeout(r,200));voice=localEnglishVoice()}
     if(!voice||!guard())return false;
     const started=performance.now();
     return new Promise(resolve=>{
         let didStart=false,done=false;
+        // Configure the speech utterance and callbacks.
         const u=new SpeechSynthesisUtterance(text);u.voice=voice;u.lang=voice.lang;u.rate=1.12;
+        // Resolve playback once and cancel timers when it ends or fails.
         const finish=(result)=>{if(done)return;done=true;clearTimeout(startTimer);clearTimeout(endTimer);clearInterval(gate);resolve(result)};
         const startTimer=setTimeout(()=>{finish(false);speechSynthesis.cancel()},2800);
         const endTimer=setTimeout(()=>{finish(didStart?null:false);speechSynthesis.cancel()},45000);
         const gate=setInterval(()=>{if(!guard()){finish(null);speechSynthesis.cancel()}},100);
+        // Measure actual native voice start and detect errors.
         u.onstart=()=>{if(done)return;didStart=true;clearTimeout(startTimer);timing(apiMs,'local system',performance.now()-started);$('voice-status').textContent='Speaking (fast local voice)…'};
         u.onend=()=>finish(true);
         u.onerror=()=>finish(didStart?null:false);
@@ -45,36 +68,46 @@ async function speakReply(text,guard=()=>true,apiMs=0){
     nativeReply=null;
     const p=$('voice-player');p.pause();p.hidden=true;
     if(window.speechSynthesis)speechSynthesis.cancel();
+    // Prefer low-latency browser speech in fast mode.
     if($('tts-mode').value==='fast'){
         $('voice-status').textContent='Starting fast local voice…';
         const result=await speakNative(text,guard,apiMs);
         if(!guard())return;
         if(result!==false){nativeReply=result===true;return}
     }
+    // Prepare the JSON request for server-side speech synthesis if needed.
     let backend='Kokoro',started=performance.now(),r=null;
     const body=JSON.stringify({text}),headers={'Content-Type':'application/json'};
+    // Try the offline Windows endpoint before the neural fallback.
     if($('tts-mode').value==='fast'){
         $('voice-status').textContent='Trying Windows local voice…';
         try{r=await fetch('/demo/voice/speak-fast',{method:'POST',headers,body});if(r.ok)backend='Windows local';else r=null}catch(e){r=null}
         if(!guard())return;
     }
+    // Use Kokoro if the system voice is unavailable.
     if(!r){
         $('voice-status').textContent='Generating Kokoro neural audio (local fallback)…';
         r=await fetch('/demo/voice/speak',{method:'POST',headers,body})
     }
     if(!r.ok)throw Error('TTS HTTP '+r.status);
+    // Play the returned WAV and release the previous browser audio URL.
     const blob=await r.blob();if(!guard())return;
     if(audioUrl)URL.revokeObjectURL(audioUrl);audioUrl=URL.createObjectURL(blob);p.src=audioUrl;p.hidden=false;
     try{await p.play();timing(apiMs,backend,performance.now()-started);$('voice-status').textContent='Playing '+backend+' reply.'}
     catch(e){$('voice-status').textContent='Voice reply ready — press play if audio does not start automatically.'}
 }
 
+// Send the recorded audio to the backend speech-to-text endpoint.
 async function transcribeAudio(blob){if(!voiceEnabled||!blob||blob.size===0)throw Error('No audio recorded.');if(blob.size>4*1024*1024)throw Error('Audio exceeds 4 MiB.');$('voice-status').textContent='Recognizing speech locally…';const r=await fetch('/demo/voice/transcribe',{method:'POST',headers:{'Content-Type':'application/octet-stream'},body:blob});const j=await r.json();if(!r.ok){$('voice-status').textContent=j.detail||'Recognition failed.';if(r.status===422)return null;throw Error('STT HTTP '+r.status+': '+(j.detail||'Recognition failed.'))} $('text').value=j.transcript;lastStt=j.inference_seconds;$('voice-timing').textContent='STT: '+j.inference_seconds+' s for '+(j.audio_seconds??'?')+' s audio';$('voice-status').textContent='Recognized in '+j.inference_seconds+' s. Review the transcript and press Send transcript.';$('text').focus();return j}
+// Release the microphone tracks and reset the manual recording state.
 function releaseMic(){clearTimeout(recordTimer);recordTimer=null;if(stream){stream.getTracks().forEach(t=>t.stop());stream=null}recording=false;$('record').textContent='Start microphone'}
 async function startRecording(){if(!voiceEnabled||!navigator.mediaDevices?.getUserMedia||!window.MediaRecorder)throw Error('Microphone recording unavailable; use audio file or sample.');$('voice-player').pause();if(window.speechSynthesis)speechSynthesis.cancel();stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true},video:false});let chunks=[],failed=false;try{const mime=['audio/webm;codecs=opus','audio/ogg;codecs=opus','audio/mp4'].find(t=>MediaRecorder.isTypeSupported(t));recorder=new MediaRecorder(stream,mime?{mimeType:mime}:undefined);recorder.ondataavailable=e=>{if(e.data.size)chunks.push(e.data)};recorder.onerror=()=>{failed=true;releaseMic();lock(false);$('voice-status').textContent='Microphone error. Try an audio file.'};recorder.onstop=()=>{const blob=new Blob(chunks,{type:recorder.mimeType});releaseMic();lock(false);if(!failed)run(()=>transcribeAudio(blob))};recorder.start();recording=true;$('record').textContent='Stop recording';$('voice-status').textContent='Recording… microphone stops automatically in 20 seconds.';recordTimer=setTimeout(()=>{if(recorder?.state==='recording')recorder.stop()},20000)}catch(e){releaseMic();throw e}}
+// Connect manual recording, file upload and sample-audio actions.
 $('record').onclick=()=>{if(recording&&recorder?.state==='recording'){recorder.stop();return}run(startRecording)};$('voice-file').onchange=()=>{const file=$('voice-file').files[0];if(file)run(()=>transcribeAudio(file));$('voice-file').value=''};$('voice-sample').onclick=()=>run(async()=>{const r=await fetch('/demo/voice/sample.wav');if(!r.ok)throw Error('Sample unavailable');await transcribeAudio(await r.blob())});window.addEventListener('pagehide',()=>{stopAuto();releaseMic();if(audioUrl)URL.revokeObjectURL(audioUrl)});
+// Connect transcript submission, new-call handling and read-only inspection.
 sessionStorage.setItem('voqua_v3_call',call);function reset(){call=crypto.randomUUID();sessionStorage.setItem('voqua_v3_call',call);$('chat').replaceChildren();$('response').textContent='New call.'}$('reset').onclick=reset;$('send').onclick=()=>run(()=>send($('text').value));$('inspect').onclick=()=>run(async()=>{const r=await fetch('/demo/intent',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({transcript:$('text').value})});const j=await r.json();$('intent-result').textContent=JSON.stringify(j,null,2);if(!r.ok)throw Error('Intent inspection HTTP '+r.status);});$('sample').onclick=()=>run(async()=>{reset();const bookings=await ledger();let time=null;for(let i=2;i<=60;i++){const d=new Date(Date.now()+86400000*i);d.setUTCHours(10,0,0,0);const start=d.getTime(),end=start+1800000;if(!bookings.some(b=>Date.parse(b.start)<end&&Date.parse(b.end)>start)){time=d.toISOString().replace('.000Z','Z');break}}if(!time)throw Error('No free demo slot found; use a fresh local session.');const first=await send('I need a consultation');if(first.status!=='collecting')throw Error('Unexpected initial state: '+first.status);const j=await send('My name is Alex, '+time);if(j.status!=='awaiting_confirmation')throw Error('Appointment details were not accepted. No automatic confirmation sent.');const confirmed=await send('yes');if(confirmed.status!=='booked')throw Error('Booking not confirmed: '+confirmed.status+'. Inspect the calendar before retrying.')});
 function stopAuto(status='Hands-free call stopped. Manual controls available.'){
+    // Invalidate the active hands-free loop and release audio resources.
     autoActive=false;autoEpoch++;if(autoCancel){autoCancel();autoCancel=null}
     $('voice-player').pause();if(window.speechSynthesis)speechSynthesis.cancel();$('auto-voice').textContent='Start new hands-free call';
     $('voice-status').textContent=status;lock(false)
@@ -82,28 +115,37 @@ function stopAuto(status='Hands-free call stopped. Manual controls available.'){
 function normalizeVoice(t){return t.toLowerCase().replace(/[^a-z0-9 ]/g,' ').replace(/ +/g,' ').trim()}
 function recordTurn(valid){
     return new Promise(async(resolve,reject)=>{
+        // Keep per-turn recording state separate from the ongoing call.
         let mic=null,ctx=null,rec=null,tick=null,chunks=[],finished=false,heard=false,voiced=0,last=0,start=0,firstVoice=0,noise=0.004;
+        // Clean up the microphone and audio context when recording finishes.
         const cleanup=()=>{clearInterval(tick);if(mic)mic.getTracks().forEach(t=>t.stop());if(ctx)ctx.close().catch(()=>{});autoCancel=null}
         const end=(err,keep=false)=>{if(finished)return;finished=true;clearInterval(tick);if(rec&&rec.state==='recording'){rec.onstop=()=>{const blob=new Blob(chunks,{type:rec.mimeType});cleanup();err?reject(err):resolve(keep?blob:null)};rec.stop()}else{cleanup();err?reject(err):resolve(null)}};
         autoCancel=()=>end(null,false);
         try{
+            // Request microphone permission and enable browser audio cleanup options.
             mic=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true},video:false});
             if(!valid()||finished){mic.getTracks().forEach(t=>t.stop());return}
             ctx=new AudioContext();await ctx.resume();if(!valid()||finished){cleanup();return}
+            // Read short audio windows to estimate the signal level.
             const analyser=ctx.createAnalyser();analyser.fftSize=1024;ctx.createMediaStreamSource(mic).connect(analyser);
             const data=new Float32Array(analyser.fftSize);
+            // Pick an audio container supported by this browser.
             const mime=['audio/webm;codecs=opus','audio/ogg;codecs=opus','audio/mp4'].find(x=>MediaRecorder.isTypeSupported(x));
             rec=new MediaRecorder(mic,mime?{mimeType:mime}:undefined);
             rec.ondataavailable=e=>{if(e.data.size)chunks.push(e.data)};
             rec.onerror=()=>end(Error('Microphone recording failed.'));
             rec.start();start=performance.now();$('voice-status').textContent='Listening… speak naturally.';
+            // Check audio energy every 50 milliseconds.
             tick=setInterval(()=>{
                 if(!valid())return end(null,false);
                 analyser.getFloatTimeDomainData(data);let sum=0;for(const x of data)sum+=x*x;
+                // Use RMS energy and an adaptive noise threshold to detect speech.
                 const rms=Math.sqrt(sum/data.length),now=performance.now();
                 const threshold=Math.max(0.012,Math.min(0.045,noise*2.5));
+                // Require sustained voice activity instead of reacting to a single noisy frame.
                 if(rms>threshold){voiced+=50;last=now;if(voiced>=150&&!heard){heard=true;firstVoice=now}}
                 else if(!heard){voiced=Math.max(0,voiced-50);noise=noise*0.95+rms*0.05}
+                // Finish after 600 ms of silence or enforce a maximum recording window.
                 if(heard&&(now-last>600||now-firstVoice>12000))end(null,true);
                 else if(now-start>=19000)end(null,heard);
             },50);
@@ -111,9 +153,11 @@ function recordTurn(valid){
     })
 }
 function waitReply(valid){
+    // Wait until the receptionist finishes speaking before listening again.
     if(nativeReply!==null)return Promise.resolve(valid()&&nativeReply);
     const p=$('voice-player');if(p.hidden||p.ended)return Promise.resolve(true);
     if(p.paused)return Promise.resolve(false);
+    // Resolve when playback ends, pauses or the active call is cancelled.
     return new Promise(resolve=>{
         const done=()=>{p.removeEventListener('ended',done);p.removeEventListener('pause',done);clearInterval(t);resolve(valid()&&p.ended)};
         const t=setInterval(()=>{if(!valid())done()},100);p.addEventListener('ended',done);p.addEventListener('pause',done)
@@ -123,25 +167,32 @@ async function autoCall(){
     if(autoActive){stopAuto();return}
     if(busy||recording||!voiceEnabled)return;
     if(!navigator.mediaDevices?.getUserMedia||!window.MediaRecorder||!window.AudioContext){$('voice-status').textContent='Hands-free unavailable. Use manual mode.';return}
+    // Start a fresh call and use an epoch guard to ignore stale async responses.
     reset();autoActive=true;const epoch=++autoEpoch,valid=()=>autoActive&&epoch===autoEpoch;
     $('auto-voice').textContent='Stop hands-free call';$('speak-replies').checked=true;lock(true);
     let state='collecting';
     try{
         $('voice-status').textContent='Starting voice call…';
+        // Speak a greeting before opening the microphone.
         turnStartedAt=0;lastStt=null;await speakReply('Hello, how can I help?',valid);if(!valid())return;
         if(!await waitReply(valid)){if(valid())stopAuto('Playback blocked or paused. Use manual mode.');return}
+        // Repeat record, transcribe, send and reply for each user turn.
         while(valid()){
             const blob=await recordTurn(valid);if(!valid())return;
+            // Retry listening after silence instead of ending the call.
             if(!blob){$('voice-status').textContent='No speech detected. Listening again…';await new Promise(r=>setTimeout(r,250));continue}
             turnStartedAt=performance.now();const result=await transcribeAudio(blob);if(!valid())return;
             if(!result||!result.transcript?.trim()){$('voice-status').textContent='No clear speech detected. Listening again…';await new Promise(r=>setTimeout(r,250));continue}
+            // Ignore isolated filler sounds before processing a transcript.
             let text=result.transcript;
             if(/^(?:um|uh|hmm|ahem|erm)[.! ,]*$/i.test(text.trim()))continue;
+            // During confirmation, accept only the narrow allowed spoken responses.
             if(state.startsWith('awaiting_')&&state.endsWith('confirmation')){
                 const norm=normalizeVoice(text);
                 if(state==='awaiting_confirmation'&&!text.trim().endsWith('?')&&(['yes confirm','yes please confirm','yes please confirm my appointment','yes confirm my appointment'].includes(norm)||(['yes','yes please'].includes(norm))))text='yes';
                 else if(['no','no cancel','no thank you'].includes(norm))text='no';
                 else{
+                    // Ask for explicit confirmation again; do not submit ambiguous speech.
                     $('voice-status').textContent='No booking made. Please say yes or no.';
                     await speakReply('Please say yes or no. To change details, stop the call and edit.',valid);
                     if(!valid())return;
@@ -150,8 +201,10 @@ async function autoCall(){
                 }
             }
             $('voice-status').textContent='Preparing reply… STT '+result.inference_seconds+' s.';
+            // Send the transcript and keep the authoritative state returned by the server.
             const reply=await send(text,valid,true);if(!valid())return;
             state=reply.status;
+            // Wait for reply audio; stop on completion or an uncertain external outcome.
             if(!await waitReply(valid)){if(valid())stopAuto('Audio paused. Continue manually.');return}
             if(state==='needs_review'||state==='pending'){stopAuto('External outcome uncertain. Check Cal.com before retrying.');return}
             if(state==='booked'||state==='cancelled'){stopAuto('Completed. Inspect calendar evidence; continue manually or start a new call.');return}
@@ -159,4 +212,5 @@ async function autoCall(){
     }catch(e){if(valid())stopAuto('Hands-free error: '+String(e)+' — manual controls available.')}
 }
 $('auto-voice').onclick=autoCall;
+// Read backend capabilities and enable the matching controls in the browser.
 fetch('/health').then(r=>r.json()).then(j=>{mode=j.calendar_mode;$('mode').textContent='Calendar mode: '+mode+' | '+j.timezone+' | '+j.language_mode+(j.intent_classes?' ('+j.intent_classes+' intent classes)':'')+(j.voice_device?' | STT: '+j.voice_device.toUpperCase():'');$('intent-panel').hidden=!j.intent_inspection;voiceEnabled=j.voice_enabled===true;$('voice-panel').hidden=!voiceEnabled;if(mode==='calcom'){$('mode').textContent+=' | REAL TEST bookings';$('mode').style.color='#ffcf80'}lock(false)}).catch(()=>{$('mode').textContent='Service unavailable';lock(false)});fetch('/demo/scenarios').then(r=>r.json()).then(j=>{const groups={...j.questions,reschedule:j.reschedule,cancel:j.cancel,availability:j.availability,status:j.status};for(const k of Object.keys(groups)){const o=document.createElement('option');o.value=k;o.textContent=k.replaceAll('_',' ');$('family').append(o)}function render(){const el=$('phrases');el.replaceChildren();for(const p of groups[$('family').value]||[]){const b=document.createElement('button');b.type='button';b.textContent=p;b.onclick=()=>{$('text').value=p;$('text').focus()};el.append(b)}}$('family').onchange=render;render()}).catch(()=>{});lock(false);refresh().catch(e=>$('calendar').textContent=String(e));</script></html>

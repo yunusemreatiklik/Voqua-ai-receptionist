@@ -8,6 +8,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 Set-Location (Join-Path $PSScriptRoot '..')
+# Use an isolated virtual environment for compatible speech dependencies.
 $py = Join-Path (Get-Location) '.venv-asr\Scripts\python.exe'
 if (-not (Test-Path -LiteralPath $py)) {
     & py -3.12 -m venv .venv-asr
@@ -15,10 +16,12 @@ if (-not (Test-Path -LiteralPath $py)) {
 }
 & $py -m pip install --disable-pip-version-check -r requirements-asr.txt
 if ($LASTEXITCODE -ne 0) { throw 'ASR dependency installation failed.' }
+# Run a real decoder preflight before testing transcription.
 & $py -m research.asr_compat
 if ($LASTEXITCODE -ne 0) { throw 'Actual audio decoder preflight failed.' }
 Write-Host 'Decoder compatibility is now verified. This alone is not speech recognition accuracy.'
 if ($DecodeOnly) { return }
+# Run the fixed synthetic speech recognition sample.
 $demoFlags = @('--model', $Model, '--verify-sample')
 if ($AllowDownload) { $demoFlags += '--allow-model-download' }
 & $py -m research.asr_demo @demoFlags
@@ -27,6 +30,7 @@ if ($LASTEXITCODE -ne 0) {
 }
 
 
+# Ask for existing public audio data only if a pilot was requested.
 if (-not $DataRoot -and -not $OldProject) {
     $OldProject = Read-Host 'Old project folder containing data\public and data\research_eval (blank skips the pilot)'
     if (-not $OldProject) { return }
@@ -40,6 +44,7 @@ if (-not (Test-Path -LiteralPath $DataRoot -PathType Container)) { throw 'Origin
 if (-not (Test-Path -LiteralPath $MatchesFile -PathType Leaf)) { throw 'Original matches.json not found.' }
 $DataRoot = (Resolve-Path -LiteralPath $DataRoot).Path
 $MatchesFile = (Resolve-Path -LiteralPath $MatchesFile).Path
+# Evaluate a small per-accent sample and keep results separate from original data.
 $flags = @('asr', '--model', $Model, '--per-accent', '1', '--data-root', $DataRoot, '--matches-file', $MatchesFile, '--output-dir', (Join-Path (Get-Location) 'data\asr_repair'))
 if ($AllowDownload) { $flags += '--allow-model-download' }
 & $py -m research.voqua_eval @flags

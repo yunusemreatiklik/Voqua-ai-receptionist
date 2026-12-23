@@ -1,7 +1,9 @@
 const fs=require('fs'),assert=require('assert');
 const html=fs.readFileSync(require('path').join(__dirname,'../app/demo.html'),'utf8');
+// Extract the actual browser speech logic so the test exercises the source code.
 const code=html.slice(html.indexOf('function shortSpeech(j)'),html.indexOf('async function speakReply('));
 let spoken=[],cancelled=0;
+// Provide both an installed local voice and a remote voice to test selection.
 const voice={localService:true,lang:'en-US',name:'Microsoft Zira'};
 const remote={localService:false,lang:'en-US',name:'Remote'};
 const speechSynthesis={

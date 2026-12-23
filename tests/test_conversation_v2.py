@@ -18,6 +18,7 @@ CONFIRMS=['yes','yeah','yep','sure','okay','sounds good','that works','go ahead'
 @pytest.mark.parametrize('service',SERVICES)
 @pytest.mark.parametrize('details',DETAILS)
 def test_booking_paraphrases(c,service,details):
+    # Parameterize alternative service and detail phrases to test the same booking flow.
     assert event(c,service).json()['status']=='collecting'
     r=event(c,details,event_id='two').json(); assert r['status']=='awaiting_confirmation' and r['start']=='2027-01-02T07:00:00+00:00',r
     assert c.get('/demo/bookings').json()==[]
@@ -32,6 +33,7 @@ MOVES=['Can we change tıme?','I just wanna change the time','Could we reschedul
 @pytest.mark.parametrize('move',MOVES)
 @pytest.mark.parametrize('time',['2027-01-03T10:00:00Z','Sunday at 1 pm','January 3 at 13:00','3 January at 1 pm','Sunday at one pm'])
 def test_move_paraphrases(c,move,time):
+    # Create an appointment before exercising the proposed reschedule.
     b=book(c).json(); r=event(c,move,event_id='move').json(); assert r['status']=='rescheduling',r
     r=event(c,time,event_id='newtime').json(); assert r['status']=='awaiting_reschedule_confirmation',r
     assert c.get('/demo/bookings').json()[0]['start']==b['start']
@@ -42,6 +44,7 @@ CANCELS=['cancel my appointment','please cancel it','call off my appointment','s
 @pytest.mark.parametrize('word',CANCELS)
 @pytest.mark.parametrize('confirm',['yes','no','keep it'])
 def test_cancel_paraphrases(c,word,confirm):
+    # Create an appointment before exercising cancellation.
     book(c); r=event(c,word,event_id='cancel').json(); assert r['status']=='awaiting_cancel_confirmation',r
     assert len(c.get('/demo/bookings').json())==1
     r=event(c,confirm,event_id='answer').json()
@@ -99,6 +102,7 @@ def test_wrong_caller_cannot_mutate(c):
     book(c);assert event(c,'cancel',event_id='x',phone='+12025550102').status_code==409;assert len(c.get('/demo/bookings').json())==1
 
 def remote_fixture(tmp_path, mutation='success'):
+    # Build an external provider fixture with controllable success and error outcomes.
     seen=[]
     def handle(req):
         seen.append(req)
@@ -141,6 +145,7 @@ def test_external_availability(tmp_path):
 
 @pytest.mark.parametrize('model_result',['{"intent":"cancel"}','{"intent":"reschedule"}','{"intent":"yes"}','not json','{"intent":"cancel","booking_id":"fake"}'])
 def test_ollama_advisory_only(tmp_path,model_result):
+    # Inject a model response to verify it cannot authorize a write.
     def handle(req):
         assert str(req.url)=='http://127.0.0.1:11434/api/chat'
         return httpx.Response(200,json={'message':{'content':model_result}})

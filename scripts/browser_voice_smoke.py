@@ -10,6 +10,7 @@ from playwright.sync_api import sync_playwright, expect
 
 ROOT=Path(__file__).resolve().parents[1]
 def main():
+    # Isolate temporary server logs and browser-test resources.
     with tempfile.TemporaryDirectory() as temp:
         logfile=Path(temp)/'server.log'
         with logfile.open('w') as log:

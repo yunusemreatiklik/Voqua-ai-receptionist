@@ -11,6 +11,7 @@ class FakeVoice:
     def __init__(self, texts): self.texts=iter(texts)
     def transcribe(self,data):
         assert len(data)>1000
+        # Return a deterministic fake transcript; this is not a real ASR benchmark.
         return {'transcript':next(self.texts),'inference_seconds':0.01,'calendar_write':False}
     def speak(self,text):
         b=io.BytesIO()
@@ -18,6 +19,7 @@ class FakeVoice:
             w.setnchannels(1);w.setsampwidth(2);w.setframerate(24000);w.writeframes(b'\0'*24000)
         return b.getvalue()
 def run(texts,expect_booking):
+    # Prepare a temporary microphone fixture and isolated test database.
     with tempfile.TemporaryDirectory() as tmp:
         fixture=Path(tmp)/'mic.wav'
         with wave.open(str(ROOT/'examples'/'voice_demo'/'01_service.wav'),'rb') as src:
@@ -25,6 +27,7 @@ def run(texts,expect_booking):
         with wave.open(str(fixture),'wb') as w:
             w.setparams(params);w.writeframes(frames + b'\0'*(params.framerate*params.sampwidth*params.nchannels*3))
         app=create_app(Path(tmp)/'test.db',mode='local',voice=FakeVoice(texts))
+        # Start a loopback server on a free port for browser testing.
         sock=socket.socket();sock.bind(('127.0.0.1',0));sock.listen();url=f'http://127.0.0.1:{sock.getsockname()[1]}'
         server=uvicorn.Server(uvicorn.Config(app,host='127.0.0.1',log_level='error'))
         thread=threading.Thread(target=lambda:server.run(sockets=[sock]),daemon=True);thread.start()

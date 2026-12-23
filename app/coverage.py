@@ -52,6 +52,7 @@ def normalize(text):
     s=REPLACE_RX.sub(lambda m:m[0] if any(a<=m.start()<b for a,b in spans) else REPLACEMENTS[m[0].lower()],s)
     # Explicit spoken clock, never guess am or pm.
     words=dict(zip('one two three four five six seven eight nine ten eleven twelve'.split(),range(1,13)))
+    # Convert explicit spoken clock phrases into numeric time expressions.
     def spoken(m):
         h=words.get(m[2].lower(),int(m[2]) if m[2].isdigit() else 0)
         if not 1<=h<=12:return m[0]
@@ -61,12 +62,14 @@ def normalize(text):
         else: minute=30 if m[1].lower()=='half past' else 15
         return f'{h}:{minute:02d} {m[3]}'
     s=re.sub(r'\b(half past|quarter past|quarter to)\s+(\d{1,2}|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\s+(am|pm)\b',spoken,s,flags=re.I)
+    # Normalize common speech-recognition errors and spoken option numbers.
     # Common transcription artefacts with explicit context.
     s=re.sub(r'\b(?:at )?(\d{1,2})\s+(?:oh|zero)\s+([0-9])\s+(am|pm)\b',r'\1:0\2 \3',s,flags=re.I)
     s=re.sub(r'\b(\d{1,2})\s+(thirty|fifteen|forty five)\s+(am|pm)\b',lambda m:f'{m[1]}:'+{'thirty':'30','fifteen':'15','forty five':'45'}[m[2].lower()]+' '+m[3],s,flags=re.I)
     s=re.sub(r'^(?:the )?(first|second|third|fourth|fifth)(?: one| option)?[.! ]*$',lambda m:'option '+str(['first','second','third','fourth','fifth'].index(m[1].lower())+1),s,flags=re.I)
     return s
 
+# Compile higher-priority clarifications before the general question rules.
 PRIORITY=('privacy','contact','service_change','howto','policy','wrong_number')
 COMPILED=[(key,re.compile(QUESTIONS[key][0],re.I),QUESTIONS[key][1]) for key in (*PRIORITY,*(k for k in QUESTIONS if k not in PRIORITY))]
 REPLACE_RX=re.compile(r"(?<!\w)(?:"+"|".join(re.escape(k) for k in sorted(REPLACEMENTS,key=len,reverse=True))+r")(?!\w)",re.I)
@@ -76,12 +79,14 @@ CANCEL=re.compile(r"\b(?:cancelation|cancellation|withdraw my (?:appointment|boo
 STATUS=re.compile(r"\b(?:what did i book|remind me when|tell me when my|check my (?:booking|appointment)|what's my (?:booking|appointment)|is my appointment confirmed|is it confirmed|which time did i book|when do i come)\b",re.I)
 
 def route(text):
+    # Keep the base intent for safety-sensitive actions and confirmations.
     s=normalize(text); original=base_intent(s)
     if original in {'unsafe','human','negated','ambiguous_action','yes','no','book_yes','move_yes','cancel_yes'}: return original,s
     if re.search(r"\bquarter to (?:twelve|12)\s+(?:am|pm)\b",s,re.I): return "question:uncertain",s
     # Questions and safety-sensitive interruptions take precedence over action words.
     for key,rx,msg in COMPILED:
         if rx.search(s):return 'question:'+key,s
+    # Recognize additional calendar paraphrases after checking questions.
     if MOVE.search(s):return 'reschedule',s
     if AVAIL.search(s):return 'availability',s
     if CANCEL.search(s):return 'cancel',s
@@ -92,6 +97,7 @@ def route(text):
 # processed by the original collector using its explicit correction markers.
 def conflicting_details(s):
     if re.search(r'\b(?:actually|rather|instead|sorry,? i mean)\b',s,re.I): return False
+    # Detect multiple distinct days or times unless the caller explicitly corrected them.
     days=re.findall(r'\b(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|today|tomorrow|yesterday|\d{4}-\d{2}-\d{2})\b',s,re.I)
     times=re.findall(r'(?<![\d:+-])\d{1,2}(?::\d{2})?\s*(?:am|pm)\b|(?<![\d:+-])\d{1,2}:\d{2}(?![\d:])',s,re.I)
     return len(set(x.lower() for x in days))>1 or len(set(x.lower() for x in times))>1
@@ -101,9 +107,11 @@ def conflicting_details(s):
 RELATIVE=re.compile(r"^(?:(?:please |could you |can we |can you )?(?:move|change|shift|reschedule|push) (?:it|my appointment|the appointment|the time) (?:by )?)?(?:(\d{1,3}|one|two|three|four|five|six|seven|eight|nine|ten|half an) (minutes?|hours?|days?) (later|earlier)|same time (tomorrow|next week))[?.! ]*$",re.I)
 def relative_delta(text):
     from datetime import timedelta
+    # Parse a relative change and reject unclear or excessively large offsets.
     m=RELATIVE.fullmatch(text.strip())
     if not m:return None
     if m[4]:return timedelta(days=1 if m[4].lower()=='tomorrow' else 7)
+    # Convert spoken quantities and units into a duration.
     words=dict(zip('one two three four five six seven eight nine ten'.split(),range(1,11)))
     q=0.5 if m[1].lower()=='half an' else int(m[1]) if m[1].isdigit() else words[m[1].lower()]
     unit=m[2].lower();minutes=q*(1 if unit.startswith('minute') else 60 if unit.startswith('hour') else 1440)
