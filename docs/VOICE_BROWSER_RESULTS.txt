@@ -1,0 +1,3 @@
+Browser synthetic microphone recording and STT PASS.
+Browser reply audio loaded: 6.602
+PASS: Chromium synthetic mic, file upload, displayed transcript, controlled booking, playable TTS audio.

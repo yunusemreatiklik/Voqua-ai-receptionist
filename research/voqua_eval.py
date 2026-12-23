@@ -114,11 +114,14 @@ def words(s):
     s=unicodedata.normalize('NFKC',s).casefold().replace('’',"'")
     return ' '.join(re.findall(r"[^\W_]+(?:'[^\W_]+)*",s,flags=re.UNICODE))
 
-def asr(model_name, per_accent):
+def asr(model_name, per_accent, matches_file=None, local_files_only=True):
     import random
     from faster_whisper import WhisperModel
     from jiwer import process_words
-    rows=json.loads((OUT/'matches.json').read_text(encoding='utf-8'))
+    from importlib.metadata import version
+    from .asr_compat import check_decoder
+    check_decoder()
+    rows=json.loads((Path(matches_file) if matches_file else OUT/'matches.json').read_text(encoding='utf-8-sig'))
     groups=collections.defaultdict(list)
     for r in rows: groups[r['accent']].append(r)
     rng=random.Random(42); selected=[]
@@ -127,20 +130,31 @@ def asr(model_name, per_accent):
         selected.extend(group if per_accent==0 else group[:per_accent])
     if not selected: raise ValueError('No matched audio')
     # Store scores per model/config; same manifest/reference and WAV identity required to reuse.
-    config={'model':model_name,'device':'cpu','compute_type':'int8','beam_size':1,'language':'en','vad_filter':True,'normalizer':'simple-v1','cpu_threads':4}
+    config={'model':model_name,'device':'cpu','compute_type':'int8','beam_size':1,'language':'en','vad_filter':True,'normalizer':'simple-v1','cpu_threads':4,
+            'faster_whisper':version('faster-whisper'),'pyav':version('av'),
+            'ctranslate2':version('ctranslate2'),'jiwer':version('jiwer'),
+            'local_files_only':local_files_only}
     ident=digest(json.dumps(config,sort_keys=True))[:12]; cache=OUT/f'asr_{ident}'
     cache.mkdir(parents=True,exist_ok=True)
     model=None; results=[]; errors=[]
     for i,r in enumerate(selected,1):
-        p=ROOT/r['file']; st=p.stat()
-        key=digest(json.dumps([r['file'],st.st_size,st.st_mtime_ns,r['reference'],config],sort_keys=True))
-        checkpoint=cache/(key+'.json')
+        try:
+            p=(ROOT/r['file']).resolve()
+            if not p.is_relative_to(ROOT.resolve()):
+                raise ValueError('Audio path escapes data root')
+            st=p.stat()
+            key=digest(json.dumps([r['file'],st.st_size,st.st_mtime_ns,r['reference'],config],sort_keys=True))
+            checkpoint=cache/(key+'.json')
+        except (OSError,ValueError) as e:
+            errors.append({'file':r['file'],'error':str(e)[:500]})
+            print(f'ASR missing/invalid audio {r["file"]}: {e}',flush=True)
+            continue
         try:
             if checkpoint.exists(): result=json.loads(checkpoint.read_text(encoding='utf-8'))
             else:
                 ref=words(r['reference'])
                 if not ref: raise ValueError('Empty normalized reference')
-                if model is None: model=WhisperModel(model_name,device='cpu',compute_type='int8',cpu_threads=4,num_workers=1)
+                if model is None: model=WhisperModel(model_name,device='cpu',compute_type='int8',cpu_threads=4,num_workers=1,local_files_only=local_files_only)
                 t=time.perf_counter()
                 segments,_=model.transcribe(str(p),language='en',beam_size=1,vad_filter=True,condition_on_previous_text=False)
                 hyp=' '.join(seg.text for seg in segments); elapsed=time.perf_counter()-t
@@ -157,14 +171,24 @@ def asr(model_name, per_accent):
         n=sum(r['reference_words'] for r in rs); s=sum(r['seconds'] for r in rs); t=sum(r['inference_seconds'] for r in rs)
         return {'files':len(rs),'reference_words':n,'wer':sum(r['edits'] for r in rs)/n if n else None,'audio_seconds':s,'inference_seconds':t,'real_time_factor':t/s if s else None}
     report={'config':config,'selected_files':len(selected),'complete':len(results)==len(selected),'errors':errors,'overall':aggregate(results),
-            'by_accent':{a:aggregate([r for r in results if r['accent']==a]) for a in sorted(groups)},'sample_policy':'seed 42, fixed random order within accent; zero means all','warning':'AppTek test only; simple WER normalization, not official leaderboard WER; pilot is not representative of all calls.'}
+            'by_accent':{a:aggregate([r for r in results if r['accent']==a]) for a in sorted(groups)},'sample_policy':'seed 42, fixed random order within accent; zero means all','warning':'Input manifest only; simple WER normalization, not official leaderboard WER; pilot is not representative of all calls.'}
     write_json(OUT/f'asr_report_{ident}.json',report); print(json.dumps(report,indent=2),flush=True)
+    return report
 
 def main():
-    ap=argparse.ArgumentParser(); ap.add_argument('stage',choices=['match','train','asr','all']); ap.add_argument('--model',default='base.en'); ap.add_argument('--per-accent',type=int,default=1); a=ap.parse_args()
+    global ROOT, OUT
+    ap=argparse.ArgumentParser(); ap.add_argument('stage',choices=['match','train','asr','all'])
+    ap.add_argument('--model',default='base.en'); ap.add_argument('--per-accent',type=int,default=1)
+    ap.add_argument('--data-root',type=Path,default=ROOT)
+    ap.add_argument('--output-dir',type=Path,default=OUT)
+    ap.add_argument('--matches-file',type=Path)
+    ap.add_argument('--allow-model-download',action='store_true',help='Explicitly allow downloading missing model weights')
+    a=ap.parse_args(); ROOT=a.data_root; OUT=a.output_dir
     if a.per_accent<0: ap.error('per-accent must be >=0')
     if a.stage in ('match','all'): match()
     if a.stage in ('train','all'): train()
-    if a.stage=='asr': asr(a.model,a.per_accent)
+    if a.stage=='asr':
+        report=asr(a.model,a.per_accent,a.matches_file,not a.allow_model_download)
+        if not report['complete']: raise SystemExit(1)
 
 if __name__=='__main__': main()

@@ -9,6 +9,7 @@ ALIASES={'consultation':r'consult(?:ation|ing)?|consultaton|consultatoin|consult
 
 def normalize(s):
     s=unicodedata.normalize('NFKC',s).replace('ı','i').replace('’',"'").replace('–','-')
+    s=re.sub(r'(?<!\w)([ap])\s*\.\s*m\.?(?!\w)',lambda m:m[1].lower()+'m',s,flags=re.I)
     for a,b in {'tmrw':'tomorrow','tmr':'tomorrow','tommorow':'tomorrow','tomorow':'tomorrow','tomoz':'tomorrow','reshedule':'reschedule','rescedule':'reschedule','rechedule':'reschedule','cancell':'cancel','wanna':'want to','gonna':'going to','nite':'night','a.m.':'am','p.m.':'pm','reschedul':'reschedule','appoitment':'appointment','apointment':'appointment','apppointment':'appointment','pls':'please','plz':'please','thx':'thanks','yess':'yes','yea':'yeah','consultatn':'consultation'}.items():
         s=re.sub(r'(?<!\w)'+re.escape(a)+r'(?!\w)',b,s,flags=re.I)
     return re.sub(r'\s+',' ',s).strip()
@@ -39,6 +40,27 @@ def intent(text):
     if re.fullmatch(r'(?:hi|hello|hey|good morning|good afternoon|good evening|thanks|thank you|bye|goodbye|cheers|um|uh|hmm|sorry|repeat|say that again)[!., ]*',s): return 'social'
     return 'details'
 
+
+# A narrow grammar for days counted from today in a new booking.
+_DAY_WORDS=dict(zip('one two three four five six seven eight nine ten'.split(),range(1,11)))
+_DAY_OFFSET=re.compile(
+    r'\b(?:in (?P<in>\d{1,3}|'+ '|'.join(_DAY_WORDS)+r') days?|(?P<later>\d{1,3}|'+ '|'.join(_DAY_WORDS)+r') days? (?:later|from now|from today))\b',re.I)
+
+def resolve_new_day_offset(text, now, zone):
+    """Return a single local date; ambiguity is handled before slot collection."""
+    matches=list(_DAY_OFFSET.finditer(text))
+    if not matches: return text,False
+    if len(matches)!=1 or re.search(r'\b(?:not|no|except|or|either|between|maybe|perhaps|possibly|not sure)\b',text,re.I):
+        return text,True
+    m=matches[0]
+    # Do not replace an offset with an invented reference when another date was named.
+    other=text[:m.start()]+text[m.end():]
+    if has_date(other): return text,True
+    value=m.group('in') or m.group('later')
+    days=int(value) if value.isdigit() else _DAY_WORDS[value.lower()]
+    if not 1<=days<=90: return text,True
+    day=(now.astimezone(zone).date()+timedelta(days=days)).isoformat()
+    return text[:m.start()]+day+text[m.end():],False
 
 def day_hint(text,now,zone):
     s=normalize(text).lower(); today=now.astimezone(zone).date()

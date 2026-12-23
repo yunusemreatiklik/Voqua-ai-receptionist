@@ -1,4 +1,5 @@
 .venv/
+.venv/
 __pycache__/
 .pytest_cache/
 *.pyc
@@ -8,3 +9,11 @@ __pycache__/
 data/
 *.sqlite3
 *.sqlite3-*
+
+.venv-model/
+models/*.joblib
+
+.venv-asr/
+
+.venv-voice/
+models/voice/

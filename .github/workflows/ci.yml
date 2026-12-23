@@ -15,3 +15,10 @@ jobs:
           python-version: '3.12'
       - run: python -m pip install -r requirements-dev.txt
       - run: python -m pytest -q
+      - run: python scripts/smoke_http.py
+      - if: runner.os == 'Linux'
+        run: python -m pip install playwright==1.62.0
+      - if: runner.os == 'Linux'
+        run: python -m playwright install --with-deps chromium
+      - if: runner.os == 'Linux'
+        run: python scripts/browser_interview_smoke.py

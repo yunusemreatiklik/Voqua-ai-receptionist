@@ -1,0 +1,11 @@
+Health: {'status': 'ok', 'calendar_mode': 'local', 'timezone': 'Europe/Istanbul', 'language_mode': 'rules+clinc-advisory', 'intent_inspection': True, 'intent_classes': 151, 'voice_enabled': True, 'version': '3.0.0'}
+Whisper: 01_service.webm -> I need a consultation.
+Booking state: collecting
+Kokoro response WAV: 6.6 seconds
+Whisper: 02_details.wav -> My name is Alex tomorrow at 10am.
+Booking state: awaiting_confirmation
+Kokoro response WAV: 12.15 seconds
+Whisper: 03_confirm.wav -> Yes, please.
+Booking state: booked
+Kokoro response WAV: 2.74 seconds
+PASS: real Whisper + CLINC-enabled booking + Kokoro; WebM and WAV, 3 turns, 1 local booking.

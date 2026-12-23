@@ -1,0 +1,10 @@
+# Separate ASR environment; Faster-Whisper 1.2.1 still uses metadata_errors.
+# PyAV 19 removed this keyword. Keep the tested pre-19 version pinned.
+faster-whisper==1.2.1
+av==18.1.1
+jiwer==4.0.0
+# Inference stack versions exercised with real base.en transcription.
+ctranslate2==4.9.4
+onnxruntime==1.32.0
+huggingface-hub==2.8.0
+tokenizers==0.23.3

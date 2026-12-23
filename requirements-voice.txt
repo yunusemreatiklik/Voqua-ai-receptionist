@@ -1,0 +1,6 @@
+-r requirements-dev.txt
+-r requirements-nlp.txt
+-r requirements-asr.txt
+kokoro-onnx==0.6.1
+espeakng-loader==0.2.4
+phonemizer==3.6.0

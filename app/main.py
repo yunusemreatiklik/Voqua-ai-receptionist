@@ -4,8 +4,9 @@ from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
-from fastapi import FastAPI, HTTPException
-from fastapi.responses import HTMLResponse, PlainTextResponse
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import HTMLResponse, PlainTextResponse, JSONResponse
+from starlette.middleware.trustedhost import TrustedHostMiddleware
 from pydantic import BaseModel, Field, ConfigDict
 from .dialogue import prompt
 from .language import collect, intent, day_hint, time_hint, has_date, normalize
@@ -20,6 +21,10 @@ class Inbound(BaseModel):
     caller_number: str = Field(pattern=r'^\+[1-9]\d{6,14}$')
     transcript: str = Field(min_length=1,max_length=1000)
 
+class IntentPreview(BaseModel):
+    model_config = ConfigDict(extra='forbid', str_strip_whitespace=True)
+    transcript: str = Field(min_length=1, max_length=1000)
+
 class Reply(BaseModel):
     call_id: str
     status: str
@@ -30,7 +35,7 @@ class Reply(BaseModel):
     start: str | None = None
 
 
-def create_app(db_path=None, mode=None, remote=None, clock=None, tz=None, nlu=None):
+def create_app(db_path=None, mode=None, remote=None, clock=None, tz=None, nlu=None, voice=None, allow_external_voice=False):
     if nlu is None and os.getenv("VOQUA_CLINC_MODEL"):
         from .clinc_nlu import ClincNlu
         nlu=ClincNlu.from_path(os.environ["VOQUA_CLINC_MODEL"])
@@ -41,6 +46,8 @@ def create_app(db_path=None, mode=None, remote=None, clock=None, tz=None, nlu=No
     path.parent.mkdir(parents=True,exist_ok=True)
     mode = mode or os.getenv('CALENDAR_MODE','local')
     if mode not in ('local','calcom'): raise ValueError('Invalid CALENDAR_MODE')
+    if voice is not None and mode!='local' and not allow_external_voice:
+        raise ValueError('Voice demo is local-calendar only unless explicitly enabled for a controlled external test')
     zone = ZoneInfo(tz or os.getenv('BOOKING_TIMEZONE','Europe/Istanbul'))
     now = clock or (lambda: datetime.now(timezone.utc))
     if mode == 'calcom' and remote is None:
@@ -58,6 +65,21 @@ def create_app(db_path=None, mode=None, remote=None, clock=None, tz=None, nlu=No
         c.execute('CREATE TABLE IF NOT EXISTS events (call_id TEXT, event_id TEXT, digest TEXT, reply TEXT, PRIMARY KEY(call_id,event_id))')
         c.execute('CREATE TABLE IF NOT EXISTS bookings (id TEXT PRIMARY KEY, call_id TEXT UNIQUE, start TEXT, end TEXT, service TEXT, provider TEXT)')
     api = FastAPI(title='Voqua-inspired receptionist demo',version='3.0.0',description='Candidate exercise. Mock calls, sample data only.')
+    # The demo handles synthetic transcripts and may access a real test calendar.
+    # Deny DNS-rebinding hosts and cross-origin browser writes; this is NOT
+    # production authentication and the application must remain loopback-only.
+    api.add_middleware(TrustedHostMiddleware, allowed_hosts=['localhost','127.0.0.1','testserver'])
+    @api.middleware('http')
+    async def local_browser_boundary(request: Request, call_next):
+        if request.method not in ('GET','HEAD','OPTIONS'):
+            origin = request.headers.get('origin')
+            if (origin is not None and origin != str(request.base_url).rstrip('/')) or request.headers.get('sec-fetch-site') == 'cross-site':
+                return JSONResponse({'detail':'Cross-origin calendar write denied'},status_code=403)
+        response = await call_next(request)
+        response.headers['Cache-Control'] = 'no-store'
+        response.headers['X-Content-Type-Options'] = 'nosniff'
+        return response
+
     def save(c, req, caller, state, status, turn, message, digest, booking_id=None):
         reply = Reply(call_id=req.call_id,status=status,message=message,turn=turn,provider=mode,booking_id=booking_id,start=state.get('start'))
         c.execute('INSERT OR REPLACE INTO calls VALUES (?,?,?,?,?,?)',(req.call_id,caller,json.dumps(state),status,turn,mode))
@@ -70,8 +92,33 @@ def create_app(db_path=None, mode=None, remote=None, clock=None, tz=None, nlu=No
     def scenario_examples():
         from research.scenarios import QUESTIONS as sample_questions, MOVES, CANCELS, AVAIL, STATUSES
         return {'questions':sample_questions,'reschedule':MOVES,'cancel':CANCELS,'availability':AVAIL,'status':STATUSES}
+    inspect_intent = (mode == 'local' or allow_external_voice) and callable(getattr(nlu, 'classify', None))
     @api.get('/health')
-    def health(): return {'status':'ok','calendar_mode':mode,'timezone':str(zone),'language_mode':getattr(nlu,'mode','rules+local-ollama-hints') if nlu else 'rules','version':'3.0.0'}
+    def health():
+        return {'status':'ok','calendar_mode':mode,'timezone':str(zone),
+                'language_mode':getattr(nlu,'mode','rules+local-ollama-hints') if nlu else 'rules',
+                'intent_inspection':inspect_intent,
+                'intent_classes':len(nlu.labels) if inspect_intent else None,
+                'voice_enabled':voice is not None,
+                'voice_device':getattr(voice,'stt_device',None),
+                'version':'3.0.0'}
+    @api.post('/demo/intent')
+    def intent_preview(body: IntentPreview):
+        # Read-only diagnostic for the local interview. A label is never a command.
+        if not inspect_intent:
+            raise HTTPException(409, 'CLINC intent inspection is only available in local model mode')
+        label, score, margin = nlu.classify(body.transcript)
+        if score is None or margin is None:
+            raise HTTPException(503, 'Model inference unavailable; no action taken')
+        from .clinc_nlu import LABEL_HINTS, CONFIDENCE_THRESHOLD, MARGIN_THRESHOLD
+        return {'label':label,'decision_score':score,'top_two_margin':margin,
+                'decision_score_threshold':CONFIDENCE_THRESHOLD,'margin_threshold':MARGIN_THRESHOLD,
+                'abstained':label=='oos','supported_advice':label in LABEL_HINTS and label!='oos',
+                'calendar_write':False,'note':'Decision scores are not probabilities. Advisory only.'}
+
+    if voice is not None:
+        from .voice import register_voice_routes
+        register_voice_routes(api,voice)
     @api.get('/',response_class=HTMLResponse)
     def home(): return Path(__file__).with_name('demo.html').read_text(encoding='utf-8')
     @api.post('/webhooks/inbound-call',response_model=Reply)
@@ -93,6 +140,14 @@ def create_app(db_path=None, mode=None, remote=None, clock=None, tz=None, nlu=No
             prior = c.execute('SELECT * FROM bookings WHERE call_id=?',(req.call_id,)).fetchone()
             uid = prior['id'] if prior else None
             action, transcript = route(req.transcript)
+            # For a new appointment, a day offset is relative to today's local
+            # date, never the current clock time. Read back the exact date.
+            # Existing bookings retain the original relative-move rules.
+            if not prior and action in ('details','reschedule'):
+                from .language import resolve_new_day_offset
+                transcript, ambiguous = resolve_new_day_offset(transcript, now(), zone)
+                if ambiguous:
+                    action = 'question:uncertain'
             if RELATIVE.fullmatch(transcript) and action in ('details','reschedule'):
                 delta=relative_delta(transcript)
                 if prior and delta:
